@@ -1,0 +1,7 @@
+{
+  "deadline_ms": 100,
+  "flags": {"HIL_CONNECTION_FLAG": "1", "ECU_READY": "TRUE", "KL15_STATUS": "ON"},
+  "errors": {
+    "XYZ_1045": {"meaning": "Simulation interface unavailable", "check": "Check bench reservation and simulation service status."}
+  }
+}
