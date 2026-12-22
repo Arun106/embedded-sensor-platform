@@ -100,6 +100,11 @@ def analyse(evidence, stage, model):
                 "Cite a supplied id in evidence_id. Separate symptoms from hypotheses. "
                 "Recommend one diagnostic check. Never suggest overriding a test or release gate."},
                 {"role": "user", "content": json.dumps({"stage": stage, "facts": facts})}]}
+    return validate(chat_json(body), len(facts))
+
+
+def chat_json(body):
+    model = body["model"]
     if model.lower().split("/")[-1].startswith("qwen3"):
         body["think"] = False
     conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=45)
@@ -116,7 +121,7 @@ def analyse(evidence, stage, model):
         content = raw["message"]["content"]
         if not isinstance(content, str) or not content.strip():
             raise ValueError("Empty model answer")
-        return validate(json.loads(content), len(facts))
+        return json.loads(content)
     finally:
         conn.close()
 
