@@ -140,6 +140,68 @@ def inspect(d):
     return dict(run=run, status=status, first_finding=finding, evidence=facts, inhibit=inhibit)
 
 
+CHECKS = {
+    "fpk_decode": ["Compare CAN2 Direction with the FPK unpacked signal for request 42.",
+                   "Verify the FPK enum mapping against the active DBC and software variant."],
+    "wrong_display": ["Compare the HMI input and selected arrow asset for request 42.",
+                      "Verify the simulated observer mapping against an independent screen capture."],
+    "wrong_logic": ["Trace the application state transition after RX.", "Check suppression and variant rules."],
+    "wrong_tx": ["Compare IVI stimulus and encoder input.", "Check IVI enum serialization."],
+    "gateway_changed": ["Compare gateway input and output mapping.", "Verify gateway routing variant."],
+    "gateway_missing": ["Check CAN2 capture completeness.", "Verify gateway routing."],
+    "wrong_ack": ["Compare the ACK encoder with the decision.", "Check the ACK signal mapping."],
+    "stale_ack": ["Trace request identity propagation.", "Inspect ACK update timing."],
+    "missing_log": ["Verify DLT trace configuration.", "Check DLT capture completeness."],
+    "late_display": ["Inspect UI scheduling after the ACK.", "Verify observer clock alignment."],
+}
+
+
+def decoded(report):
+    def label(value):
+        if isinstance(value, list):
+            return [label(v) for v in value]
+        return {0: "CLEAR", 1: "LEFT", 2: "RIGHT", None: "MISSING"}[value]
+
+    facts = []
+    for row in report["evidence"]:
+        fact = row.copy()
+        point = row["checkpoint"]
+        if point == "ACK request":
+            fact["signal"] = "request identifier"
+        elif "observed" in row:
+            fact["signal"] = "navigation arrow direction"
+            for field in ("observed", "expected"):
+                fact[field] = label(row[field])
+        fact["checkpoint"] = {"RX": "FPK decoded input (DLT)",
+            "observer final": "simulated display observation (CSV)",
+            "DECISION": "FPK application decision (DLT)"}.get(point, point)
+        facts.append(fact)
+    return facts
+
+
+def recommend(report, model):
+    options = CHECKS[report["first_finding"]]
+    facts = report["decoded"]
+    index = facts[-1]["id"]
+    choices = {"A": options[0], "B": options[1], "review": "Manual review"}
+    schema = {"type": "object", "additionalProperties": False,
+              "required": ["choice", "evidence_id"], "properties": {
+                  "choice": {"type": "string", "enum": list(choices)},
+                  "evidence_id": {"type": "integer", "enum": [index]}}}
+    result = triage.chat_json({"model": model, "stream": False, "format": schema,
+        "options": {"temperature": 0, "num_predict": 100},
+        "messages": [{"role": "system", "content":
+            "Select the most useful next investigation for the final discrepancy. "
+            "Cite the final evidence id. Select review if uncertain."},
+            {"role": "user", "content": json.dumps({"facts": facts, "checks": choices,
+                "inhibit_active": bool(report["inhibit"])})}]})
+    if (not isinstance(result, dict) or set(result) != {"choice", "evidence_id"}
+            or type(result["evidence_id"]) is not int or result["evidence_id"] != index
+            or result["choice"] not in list(choices)):
+        raise ValueError("Invalid investigation selection")
+    return dict(next_check=choices[result["choice"]], evidence_id=index)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("folder", type=Path)
@@ -150,11 +212,10 @@ if __name__ == "__main__":
         generate(args.folder)
     else:
         report = inspect(args.folder)
+        report["decoded"] = decoded(report)
         if args.model and report["status"] != "PASS":
             try:
-                report["hypothesis_only"] = triage.analyse(report["evidence"],
-                    "IVI to FPK, 1 left, 2 right, 0 clear. First observation only, no proven root cause.",
-                    args.model)
+                report["ai_suggestion"] = recommend(report, args.model)
             except Exception as exc:
                 report["manual_review"] = type(exc).__name__
         print(json.dumps(report, indent=2))
