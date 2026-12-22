@@ -37,6 +37,23 @@ class TestTriage(unittest.TestCase):
             self.parse(data, ".json", "R2")
 
     @patch("triage.http.client.HTTPConnection")
+    def test_qwen_limits(self, client):
+        conn = client.return_value
+        response = conn.getresponse.return_value
+        response.status = 200
+        for payload, reason in [
+            ({"done_reason": "length"}, "Generation limit"),
+            ({"message": {"content": ""}}, "Empty model"),
+        ]:
+            response.read.return_value = json.dumps(payload)
+            with self.assertRaisesRegex(ValueError, reason):
+                t.analyse([{"id": 1}], "host", "qwen3.5:4b")
+            self.assertIs(json.loads(conn.request.call_args.args[2])["think"], False)
+        response.status = 404
+        with self.assertRaisesRegex(ValueError, "HTTP 404"):
+            t.analyse([{"id": 1}], "host", "qwen3.5:4b")
+
+    @patch("triage.http.client.HTTPConnection")
     def test_chat(self, client):
         conn = client.return_value
         response = conn.getresponse.return_value
