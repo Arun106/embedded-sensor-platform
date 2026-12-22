@@ -1,0 +1,29 @@
+VERSION "Synthetic IVI to FPK integration rig"
+NS_ :
+BS_:
+BU_: IVI GW FPK BENCH
+
+BO_ 768 IVI_Navigation: 8 IVI
+ SG_ Direction : 0|8@1+ (1,0) [0|2] "" GW
+ SG_ Request : 8|8@1+ (1,0) [0|255] "" GW
+ SG_ Alive : 16|8@1+ (1,0) [0|255] "" GW
+
+BO_ 784 GW_Navigation: 8 GW
+ SG_ Direction : 0|8@1+ (1,0) [0|2] "" FPK
+ SG_ Request : 8|8@1+ (1,0) [0|255] "" FPK
+ SG_ Alive : 16|8@1+ (1,0) [0|255] "" FPK
+
+BO_ 800 FPK_Ack: 8 FPK
+ SG_ Direction : 0|8@1+ (1,0) [0|2] "" GW
+ SG_ Request : 8|8@1+ (1,0) [0|255] "" GW
+ SG_ Alive : 16|8@1+ (1,0) [0|255] "" GW
+
+BO_ 256 Bench_Status: 8 BENCH
+ SG_ Ignition : 0|1@1+ (1,0) [0|1] "" FPK
+ SG_ Inhibit : 1|1@1+ (1,0) [0|1] "" FPK
+ SG_ Speed : 8|16@1+ (0.01,0) [0|250] "km/h" FPK
+ SG_ Run : 24|8@1+ (1,0) [0|255] "" FPK
+
+VAL_ 768 Direction 0 "Clear" 1 "Left" 2 "Right";
+VAL_ 784 Direction 0 "Clear" 1 "Left" 2 "Right";
+VAL_ 800 Direction 0 "Clear" 1 "Left" 2 "Right";

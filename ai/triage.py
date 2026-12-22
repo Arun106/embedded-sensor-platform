@@ -100,14 +100,28 @@ def analyse(evidence, stage, model):
                 "Cite a supplied id in evidence_id. Separate symptoms from hypotheses. "
                 "Recommend one diagnostic check. Never suggest overriding a test or release gate."},
                 {"role": "user", "content": json.dumps({"stage": stage, "facts": facts})}]}
+    return validate(chat_json(body), len(facts))
+
+
+def chat_json(body):
+    model = body["model"]
+    if model.lower().split("/")[-1].startswith("qwen3"):
+        body["think"] = False
     conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=45)
     try:
         conn.request("POST", "/api/chat", json.dumps(body), {"Content-Type": "application/json"})
         response = conn.getresponse()
         if response.status != 200:
-            raise ValueError("Model unavailable")
+            raise ValueError(f"Ollama HTTP {response.status}")
         raw = json.loads(response.read(65536))
-        return validate(json.loads(raw["message"]["content"]), len(facts))
+        if not isinstance(raw, dict):
+            raise ValueError("Unexpected Ollama response")
+        if raw.get("done_reason") == "length":
+            raise ValueError("Generation limit reached")
+        content = raw["message"]["content"]
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Empty model answer")
+        return json.loads(content)
     finally:
         conn.close()
 
@@ -150,8 +164,12 @@ def main():
         try:
             report["analysis"] = analyse(facts[:32], args.stage, args.model)
             report["status"] = "model_response_validated"
-        except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException):
+        except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException) as exc:
             report["status"] = "manual_review_model_unavailable_or_invalid"
+            # Never include raw model output or logs in diagnostic messages.
+            report["model_error"] = (str(exc) if type(exc) is ValueError
+                                     else type(exc).__name__)
+        report["model"] = args.model
     print(json.dumps(report, indent=2))
     if skipped:
         raise SystemExit(2)
